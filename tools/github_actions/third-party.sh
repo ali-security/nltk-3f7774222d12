@@ -20,52 +20,34 @@ stanford_corenlp_package_zip_name="stanford-corenlp-4.5.1.zip"
 [[ ${stanford_corenlp_package_zip_name} =~ (.+)\.zip ]]
 stanford_corenlp_package_name=${BASH_REMATCH[1]}
 if [[ ! -d "${stanford_corenlp_package_name}" ]]; then
-    curl -L "https://nlp.stanford.edu/software/$stanford_corenlp_package_zip_name" -o "${stanford_corenlp_package_zip_name}"
+    # nlp.stanford.edu is unreachable from GitHub-hosted runners (connection
+    # refused/timeout); fetch the identical CoreNLP 4.5.1 release zip from the
+    # Stanford NLP group's own Hugging Face mirror (tag v4.5.1) instead.
+    curl -fL "https://huggingface.co/stanfordnlp/CoreNLP/resolve/v4.5.1/stanford-corenlp-latest.zip" -o "${stanford_corenlp_package_zip_name}"
     # wget -nv "https://nlp.stanford.edu/software/$stanford_corenlp_package_zip_name"
     unzip -q "${stanford_corenlp_package_zip_name}"
     rm "${stanford_corenlp_package_zip_name}"
     mv "${stanford_corenlp_package_name}" 'stanford-corenlp'
 fi
 
-# Downloaded to $THIRD_PARTY_DIR/stanford-parser
-# stanford_parser_package_zip_name=$(curl -s 'https://nlp.stanford.edu/software/lex-parser.shtml' | grep -o 'stanford-parser-full-.*\.zip' | head -n1)
-stanford_parser_package_zip_name="stanford-parser-full-2018-10-17.zip"
-[[ ${stanford_parser_package_zip_name} =~ (.+)\.zip ]]
-stanford_parser_package_name=${BASH_REMATCH[1]}
-if [[ ! -d "${stanford_parser_package_name}" ]]; then
-    curl -L "https://nlp.stanford.edu/software/$stanford_parser_package_zip_name" -o "${stanford_parser_package_zip_name}"
-    # wget -nv "https://nlp.stanford.edu/software/$stanford_parser_package_zip_name"
-    unzip -q "${stanford_parser_package_zip_name}"
-    rm "${stanford_parser_package_zip_name}"
-    mv "${stanford_parser_package_name}" 'stanford-parser'
-fi
-
-# Downloaded to $THIRD_PARTY_DIR/stanford-postagger
-# stanford_tagger_package_zip_name=$(curl -s 'https://nlp.stanford.edu/software/tagger.shtml' | grep -o 'stanford-postagger-full-.*\.zip' | head -n1)
-stanford_tagger_package_zip_name="stanford-postagger-full-2018-10-16.zip"
-[[ ${stanford_tagger_package_zip_name} =~ (.+)\.zip ]]
-stanford_tagger_package_name=${BASH_REMATCH[1]}
-if [[ ! -d "${stanford_tagger_package_name}" ]]; then
-    curl -L "https://nlp.stanford.edu/software/$stanford_tagger_package_zip_name" -o "${stanford_tagger_package_zip_name}"
-    # wget -nv "https://nlp.stanford.edu/software/$stanford_tagger_package_zip_name"
-    unzip -q "${stanford_tagger_package_zip_name}"
-    rm "${stanford_tagger_package_zip_name}"
-    mv "${stanford_tagger_package_name}" 'stanford-postagger'
-fi
+# Stanford Parser (stanford-parser-full-2018-10-17.zip) and Stanford POS
+# Tagger (stanford-postagger-full-2018-10-16.zip) are only published on
+# nlp.stanford.edu, which GitHub-hosted runners cannot reach, and have no
+# reachable mirror. No test executes them: every StanfordParser /
+# StanfordPOSTagger doctest is marked +SKIP and the unit tests mock the java
+# call, so their download is dropped here.
 
 # Download SENNA to $THIRD_PARTY_DIR/senna
 # senna_file_name=$(curl -s 'https://ronan.collobert.com/senna/download.html' | grep -o 'senna-v.*.tgz' | head -n1)
-if [[ "$(uname -s)" == "Linux" ]]; then
-    senna_file_name=$(curl -s 'https://ronan.collobert.com/senna/download.html' | grep -o 'senna-v.*.tgz' | head -n1)
-    senna_folder_name='senna'
-    if [[ ! -d "${senna_folder_name}" ]]; then
-        curl -L "https://ronan.collobert.com/senna/$senna_file_name" -o "${senna_file_name}"
-        # wget -nv "https://ronan.collobert.com/senna/$senna_file_name"
-        tar -xzf "${senna_file_name}"
-        rm "${senna_file_name}"
-    fi
-else
-    echo "Skipping SENNA download on $(uname -s)"
+# The SENNA tarball ships senna-linux64, senna-osx and senna-win32.exe, so fetch
+# it on every OS the CI matrix runs (nltk.classify.senna picks the binary).
+senna_file_name=$(curl -s 'https://ronan.collobert.com/senna/download.html' | grep -o 'senna-v.*.tgz' | head -n1)
+senna_folder_name='senna'
+if [[ ! -d "${senna_folder_name}" ]]; then
+    curl -L "https://ronan.collobert.com/senna/$senna_file_name" -o "${senna_file_name}"
+    # wget -nv "https://ronan.collobert.com/senna/$senna_file_name"
+    tar -xzf "${senna_file_name}"
+    rm "${senna_file_name}"
 fi
 
 # Download PROVER9 to $THIRD_PARTY_DIR/prover9
