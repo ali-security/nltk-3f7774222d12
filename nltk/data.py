@@ -38,6 +38,7 @@ import os
 import pickle
 import re
 import sys
+import tempfile
 import textwrap
 import urllib.request
 import zipfile
@@ -187,6 +188,82 @@ def gzip_open_unicode(
     if fileobj is None:
         fileobj = GzipFile(filename, mode, compresslevel, fileobj)
     return TextIOWrapper(fileobj, encoding, errors, newline)
+
+
+def make_staging_dir(prefix="nltk_"):
+    """Create a private scratch directory INSIDE an allowed NLTK data root.
+
+    Model artifacts that NLTK saves on the caller's behalf (a trained perceptron
+    tagger, maxent parameters, a pickled chunker) used to default to a
+    *guessable* name in the shared, world-writable system temp directory
+    (``/tmp/...``): another local user could pre-create or symlink that exact
+    path to redirect or read the write (CWE-377/378), and the pathsec sandbox
+    refuses a shared temp directory anyway. Instead, a fresh directory is
+    allocated with :func:`tempfile.mkdtemp` (mode 0700, unpredictable name)
+    inside the first private, writable directory on :data:`path`, so what NLTK
+    saves already lives in the sandbox and can be read back without widening it
+    (GHSA-8mgp-746c-j5xp).
+
+    *prefix* is concatenated onto the data root by ``mkdtemp``, never resolved,
+    so a value holding a path separator or NUL (e.g. ``"../../evil_"``) would
+    stage the directory outside the root; such a prefix is refused.
+
+    :param prefix: leading part of the new directory's name
+    :type prefix: str
+    :return: the path of the newly created directory
+    :rtype: str
+    :raises ValueError: if *prefix* is not a plain filename fragment
+    :raises PermissionError: if no private, writable NLTK data directory exists
+        or can be created
+    """
+    from nltk import pathsec
+
+    text = str(prefix)
+    separators = {"/", "\\", os.sep}
+    if os.altsep:
+        separators.add(os.altsep)
+    if "\x00" in text or any(sep in text for sep in separators):
+        raise ValueError(
+            f"Invalid staging prefix {prefix!r}: must be a plain filename "
+            "fragment (no path separators or NUL)"
+        )
+
+    candidates = []
+    for entry in path:
+        if isinstance(entry, str) and entry:
+            candidates.append(os.path.realpath(os.path.expanduser(entry)))
+    candidates = list(dict.fromkeys(candidates))
+
+    def _usable(root):
+        return (
+            os.path.isdir(root)
+            and os.access(root, os.W_OK | os.X_OK)
+            and pathsec.is_private_dir(root)
+        )
+
+    root = next((c for c in candidates if _usable(c)), None)
+    if root is None:
+        # No existing data directory is usable: create the first one that can
+        # be, as the downloader does for its download directory.
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                continue
+            try:
+                os.makedirs(candidate, mode=0o700)
+            except OSError:
+                continue
+            if _usable(candidate):
+                root = candidate
+                break
+    if root is None:
+        raise PermissionError(
+            "No private, writable NLTK data directory is available to stage "
+            "model artifacts in; create one and add it to nltk.data.path"
+        )
+
+    staged = tempfile.mkdtemp(prefix=text, dir=root)
+    pathsec.validate_path(staged, context="make_staging_dir")
+    return staged
 
 
 def split_resource_url(resource_url):
